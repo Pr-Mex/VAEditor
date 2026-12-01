@@ -30,9 +30,10 @@ export class SyntaxManager {
 
   public checkSyntax() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() =>
+    this.timer = setTimeout(() => {
       VanessaGherkinProvider.instance.checkSyntax(this.getModel(), this)
-      , 1000);
+        .catch(error => console.warn("VAEditor: не удалось проверить синтаксис", error));
+    }, 1000);
   }
 
   public normalizeIndentation() {
