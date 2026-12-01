@@ -30,10 +30,18 @@ interface IImportedFile {
 
 export function setImports(values: string) {
   let result = {};
-  let array = JSON.parse(values) as Array<IImportedFile>;
+  let array: Array<IImportedFile>;
+  try {
+    array = JSON.parse(values) as Array<IImportedFile>;
+  } catch (e) {
+    return;
+  }
+  if (!Array.isArray(array)) return;
   array.forEach(file => {
+    if (!file) return;
     let data = result[file.name] = { "": {} };
-    file.items.forEach(item => {
+    (file.items || []).forEach(item => {
+      if (!item) return;
       const key = (item.name || "").toLowerCase();
       if (item.value) {
         data[""][key] = { key: item.name, name: item.value.text, file: file.path };
@@ -42,13 +50,20 @@ export function setImports(values: string) {
         data[""][key] = { key: item.name, name: text, file: file.path };
       } else if (item.table) {
         if (key) data[key] = {};
-        const columns = item.table.head.tokens.map(e => e.text);
-        item.table.body.forEach(row => {
-          const t = row.tokens;
-          const i = (t[0].text || "").toLowerCase();
-          let x = data[key][i] = { key: t[0].text, name: t[1].text, file: file.path, data: {} };
+        const columns = (item.table.head?.tokens || []).map(e => e?.text != null ? String(e.text) : "");
+        (item.table.body || []).forEach(row => {
+          const t = row?.tokens || [];
+          if (!t.length) return;
+          const first = t[0]?.text != null ? String(t[0].text) : "";
+          const i = first.toLowerCase();
+          let x = data[key][i] = {
+            key: first,
+            name: t[1]?.text != null ? String(t[1].text) : first,
+            file: file.path,
+            data: {}
+          };
           for (let col = 0; col < columns.length; col++)
-            x.data[columns[col]] = t[col].text;
+            x.data[columns[col]] = t[col]?.text != null ? String(t[col].text) : "";
         });
       }
     })

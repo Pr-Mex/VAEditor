@@ -1,4 +1,5 @@
 import { VanessaGherkinProvider } from '../../src/languages/turbo-gherkin/provider';
+import { setImports } from '../../src/languages/turbo-gherkin/hiperlinks';
 import { language } from '../../src/languages/turbo-gherkin/configuration';
 import { initGherkinProvider } from '../provider';
 import { content } from './example.file.js'
@@ -56,5 +57,19 @@ describe('Переменные и гиперссылки', function () {
         done();
       })
     }, 100);
+  });
+  it('Таблица переменных с одной колонкой не роняет импорт', () => {
+    const oneColumnTable = [{
+      name: "x.feature",
+      path: "x.feature",
+      items: [{
+        name: "Список",
+        table: {
+          head: { tokens: [{ text: "Колонка" }] },
+          body: [{ tokens: [{ text: "Колонки" }] }]
+        }
+      }]
+    }];
+    expect(() => setImports(JSON.stringify(oneColumnTable))).to.not.throw();
   });
 })
