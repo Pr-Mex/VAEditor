@@ -144,7 +144,10 @@ export class VanessaDiffEditor implements IVanessaEditor {
   public canNavigate = () => { const c = this.editor.getLineChanges(); return !!(c && c.length); };
   public previous = () => this.editor.goToDiff('previous');
   public next = () => this.editor.goToDiff('next');
-  public focus() { this.editor.focus(); }
+  // focus — собственное поле, а не метод прототипа: на части платформ
+  // мост 1С↔JS не видит методы прототипа (Pr-Mex/vanessa-automation#2841).
+  // Не переводить обратно в метод класса.
+  public focus = () => this.editor.focus();
   public trigger = (source: string, handlerId: string, payload: any = undefined) => this.editor.trigger(source, handlerId, payload);
   public get type() { return VAEditorType.DiffEditor; }
 }
