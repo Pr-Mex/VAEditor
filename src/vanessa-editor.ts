@@ -220,7 +220,10 @@ export class VanessaEditor implements IVanessaEditor {
   }
 
   public get type() { return VAEditorType.CodeEditor; }
-  public focus() { this.editor.focus(); }
+  // focus — собственное поле, а не метод прототипа: на части платформ
+  // мост 1С↔JS не видит методы прототипа (Pr-Mex/vanessa-automation#2841).
+  // Не переводить обратно в метод класса.
+  public focus = () => this.editor.focus();
   static editors: Array<VanessaEditor> = [];
   public onFileSave = () => this.fireEvent(VanessaEditorEvent.PRESS_CTRL_S, this.getModel());
   static checkAllSyntax = () => VanessaEditor.editors.forEach(e => {
