@@ -132,6 +132,8 @@ declare global {
     trigger: Function;
     /** Сбросить текущую модель. */
     resetModel: Function;
+    /** Сбросить флаг изменённости модели (если поддерживается редактором). */
+    resetModified?: () => void;
     /** Получить текущую Monaco-модель. */
     getModel: Function;
     /** Тип редактора (CodeEditor=0, DiffEditor=1, MarkdownViwer=2). */
@@ -339,6 +341,7 @@ declare global {
      * Открыть/получить редактор. Возвращает базовый интерфейс редактора —
      * для доступа к полной поверхности (setBreakpoints/addCommands/…) используйте
      * приведение `as IPublicVanessaEditor` или глобальный `window.VanessaEditor`.
+     * При JS-ошибке возвращает `null`; текст ошибки доступен в `lastErrorText`.
      */
     edit(
       content: string,
@@ -348,7 +351,7 @@ declare global {
       encoding?: number,
       readOnly?: boolean,
       newTab?: boolean
-    ): IPublicVanessaEditorBase;
+    ): IPublicVanessaEditorBase | null;
     /** Открыть diff-вкладку. */
     diff(
       original: string,
@@ -382,6 +385,12 @@ declare global {
     readonly isTabListVisible: boolean;
     /** Вкладка по индексу. */
     tab(index: number): any;
+    /** Текущая активная вкладка (метод без get-префикса для вызова из 1С). */
+    currentTab(): any;
+    /** Текст последней JS-ошибки edit/события (пустая строка, если ошибок не было). */
+    readonly lastErrorText: string;
+    /** Тип последнего редактора, созданного/выбранного через edit: `"object"` или `"null"`. */
+    readonly lastEditorType: string;
     /** Выбрать вкладку по индексу. */
     select(index: number): void;
     /** Текущая активная вкладка. */
