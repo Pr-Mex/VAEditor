@@ -215,6 +215,11 @@ export class VanessaEditor implements IVanessaEditor {
     disposeModel(oldModel);
   };
 
+  public resetModified = () => {
+    const model = this.editor.getModel() as any;
+    if (model && typeof model.resetModified === 'function') model.resetModified();
+  };
+
   public set options(value: string) {
     this.editor.updateOptions(JSON.parse(value));
   }

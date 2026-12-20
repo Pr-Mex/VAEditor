@@ -11,6 +11,18 @@ import { StyleManager } from './style';
 
 const $ = dom.$;
 
+// Преобразует файловый путь в Uri. Для абсолютных путей (включая пути с @,
+// кириллицей и пробелами) использует Uri.file; memory:/file:// и относительные
+// ключи разбирает через Uri.parse, чтобы сохранить совместимость старых ключей.
+export function pathToUri(path: string): monaco.Uri {
+  if (!path) return monaco.Uri.parse(path);
+  const isWindowsPath = /^[a-zA-Z]:[\\/]/.test(path);
+  const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path);
+  if (hasScheme && !isWindowsPath) return monaco.Uri.parse(path);
+  if (isWindowsPath || path.charAt(0) === "/") return monaco.Uri.file(path);
+  return monaco.Uri.parse(path);
+}
+
 class TabEventData {
   tab: VanessaTabItem;
   filename: string;
@@ -181,6 +193,7 @@ class VanessaTabItem {
     try { this.owner.hideEditor(this.editor) } catch (e) { console.error(e) }
     try { if (this.onChangeHandler) this.onChangeHandler.dispose() } catch (e) { console.error(e) }
     try { if (this.owner.tabStack.length == 0) this.owner.disposeHidden() } catch (e) { console.error(e) }
+    if (this.owner && this.owner.lastEditor === this.editor) this.owner.lastEditor = null;
     this.owner.hideTabList();
     this.domNode.remove();
     this.editor = null;
@@ -189,7 +202,12 @@ class VanessaTabItem {
 
   private fireEvent(event: VanessaEditorEvent, accept: Function = undefined) {
     const data = new TabEventData(this, this.filename, this.encoding, accept);
-    EventsManager.fireEvent(this.editor, event, data);
+    try {
+      EventsManager.fireEvent(this.editor, event, data);
+    } catch (e) {
+      console.error("VanessaEditor: event handler failed", event, e);
+      if (this.owner) this.owner.lastError = e && (e as Error).stack ? (e as Error).stack : String(e);
+    }
   }
 
   public get model() { return this.editor?.getModel(); }
@@ -210,7 +228,8 @@ class VanessaTabItem {
   }
 
   public resetModified = () => {
-    this.model?.resetModified();
+    const model = this.model as any;
+    if (model && typeof model.resetModified === 'function') model.resetModified();
     this.onModified();
   }
 
@@ -227,7 +246,7 @@ class VanessaTabItem {
 
   public doSaveAs = (filepath: string, title: string) => {
     this.domTitle.innerText = title;
-    const uri = monaco.Uri.parse(filepath);
+    const uri = pathToUri(filepath);
     const oldKey = this.editor.getModel().uri.toString();
     const newKey = uri.toString();
     this.resetModified();
@@ -309,6 +328,8 @@ export class VanessaTabs {
   private hiddenEditors: Array<IVanessaEditor> = [];
   private checkSyntax: boolean = true;
   public timer: NodeJS.Timeout;
+  public lastEditor: IVanessaEditor = null;
+  public lastError: string = null;
 
   public static createStandalone() {
     if (this.standaloneInstance) return this.standaloneInstance;
@@ -342,6 +363,7 @@ export class VanessaTabs {
   public dispose() {
     if (VanessaTabs.standaloneInstance === this) VanessaTabs.standaloneInstance = null;
     while (this.tabStack.length) this.tabStack.pop().dispose();
+    this.lastEditor = null;
     this.hideTabList();
     this.domContainer.classList.add("vanessa-hidden");
     this.domListButton.remove();
@@ -359,6 +381,18 @@ export class VanessaTabs {
   public get current() {
     if (this.tabStack.length) return this.tabStack[this.tabStack.length - 1];
     return undefined;
+  }
+
+  public currentTab = (): VanessaTabItem => {
+    return this.tabStack.length ? this.tabStack[this.tabStack.length - 1] : undefined;
+  }
+
+  public get lastErrorText(): string {
+    return this.lastError || "";
+  }
+
+  public get lastEditorType(): string {
+    return this.lastEditor ? "object" : "null";
   }
 
   private key(original: string, modified: string = undefined) {
@@ -417,19 +451,33 @@ export class VanessaTabs {
     encoding: number = 0,
     readOnly: boolean = false,
     newTab: boolean = true,
-  ): IVanessaEditor => {
-    const uri = monaco.Uri.parse(filepath);
-    const key = uri.toString();
-    const tab = this.findTab((tab: VanessaTabItem) =>
-      tab.key === key && tab.type === VAEditorType.CodeEditor
-    );
-    if (tab) return tab.select();
-    this.saveViewScroll();
-    let model = monaco.editor.getModel(uri);
-    if (!model) model = createModel(content, filename, uri);
-    this.disposeHidden();
-    const editor = new VanessaEditor(model, readOnly, this.checkSyntax, this.editorOptions, filepath);
-    return this.open(editor, title, filepath, encoding, newTab);
+  ): IVanessaEditor | null => {
+    this.lastError = null;
+    this.lastEditor = null;
+    try {
+      const uri = pathToUri(filepath);
+      const key = uri.toString();
+      const tab = this.findTab((tab: VanessaTabItem) =>
+        tab.key === key && tab.type === VAEditorType.CodeEditor
+      );
+      if (tab) {
+        this.lastEditor = tab.editor;
+        return tab.select();
+      }
+      this.saveViewScroll();
+      let model = monaco.editor.getModel(uri);
+      if (!model) model = createModel(content, filename, uri);
+      this.disposeHidden();
+      const editor = new VanessaEditor(model, readOnly, this.checkSyntax, this.editorOptions, filepath);
+      this.lastEditor = editor;
+      return this.open(editor, title, filepath, encoding, newTab);
+    } catch (e) {
+      this.lastError = e && (e as Error).stack ? (e as Error).stack : String(e);
+      if (this.lastEditor && !this.tabStack.some(t => t.editor === this.lastEditor)) {
+        this.lastEditor = null;
+      }
+      return this.lastEditor || null;
+    }
   }
 
   public diff = (
@@ -444,8 +492,8 @@ export class VanessaTabs {
     readOnly: boolean = false,
     newTab: boolean = true,
   ) => {
-    const originalKey = monaco.Uri.parse(oldFilePath).toString();
-    const modifiedKey = monaco.Uri.parse(newFilePath).toString();
+    const originalKey = pathToUri(oldFilePath).toString();
+    const modifiedKey = pathToUri(newFilePath).toString();
     const tab = this.findTab((tab: VanessaTabItem) =>
       tab.type === VAEditorType.DiffEditor
       && tab.editor.editor.getModel().original.uri.toString() === originalKey
@@ -453,8 +501,8 @@ export class VanessaTabs {
     );
     if (tab) return tab.select();
     this.saveViewScroll();
-    const uriOriginal = monaco.Uri.parse(oldFilePath);
-    const uriModified = monaco.Uri.parse(newFilePath);
+    const uriOriginal = pathToUri(oldFilePath);
+    const uriModified = pathToUri(newFilePath);
     const diff: monaco.editor.IDiffEditorModel = {
       original: monaco.editor.getModel(uriOriginal),
       modified: monaco.editor.getModel(uriModified),
@@ -476,11 +524,12 @@ export class VanessaTabs {
     newTab: boolean = true,
   ): IVanessaEditor => {
     const caption = title.normalize();
-    const key = monaco.Uri.parse(url).toString();
+    const uri = pathToUri(url).toString();
+    const key = uri;
     const tab = this.findTab(tab => tab.key === key && tab.type === VAEditorType.MarkdownViwer);
     if (tab) return tab.select();
     this.saveViewScroll();
-    const editor = new VanessaViwer(url, src);
+    const editor = new VanessaViwer(uri, src);
     return this.open(editor, caption, url, 0, newTab);
   }
 
@@ -649,6 +698,7 @@ export class VanessaTabs {
 
   public closeAll = () => {
     while (this.tabStack.length) this.tabStack.pop().dispose();
+    this.lastEditor = null;
     this.disposeHidden();
   }
 
@@ -674,9 +724,13 @@ export class VanessaTabs {
     return this.editorOptions.minimap && this.editorOptions.minimap.enabled ? true : false;
   }
   public set showMinimap(value: boolean) {
-    if (this.editorOptions.minimap == undefined) this.editorOptions.minimap = {};
-    this.editorOptions.minimap.enabled = value;
-    VanessaEditor.editors.forEach(e => e.editor.updateOptions({ minimap: { enabled: value } }));
+    try {
+      if (this.editorOptions.minimap == undefined) this.editorOptions.minimap = {};
+      this.editorOptions.minimap.enabled = value;
+      VanessaEditor.editors.forEach(e => e.editor.updateOptions({ minimap: { enabled: value } }));
+    } catch (e) {
+      this.lastError = e && (e as Error).stack ? (e as Error).stack : String(e);
+    }
   }
 
   public showContextMenu = () => {

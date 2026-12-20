@@ -19,6 +19,7 @@ export interface IVanessaEditor {
   focus(): void;
   trigger: Function;
   resetModel: Function;
+  resetModified?: () => void;
   getModel: Function;
   editor: any;
   type: VAEditorType;
